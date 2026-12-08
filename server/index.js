@@ -184,4 +184,8 @@ app.post("/api/demo/reset", async (req, res) => {
 });
 
 const port = Number(env.PORT) || 3000;
-app.listen(port, () => console.log(`LastPrice on :${port} (${LIVE ? "LIVE on Aevum" : "SIMULATED — no chain configured"})`));
+// Run as a normal server locally (npm start); on Vercel the app is exported and called per request.
+if (require.main === module) {
+  app.listen(port, () => console.log(`LastPrice on :${port} (${LIVE ? "LIVE on Aevum" : "SIMULATED — no chain configured"})`));
+}
+module.exports = app;
