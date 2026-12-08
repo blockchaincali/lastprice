@@ -1,0 +1,29 @@
+{
+  "name": "lastprice",
+  "version": "1.0.0",
+  "description": "Your agent haggles. The chain says no.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "hardhat test",
+    "deploy": "hardhat run scripts/deploy.js --network aevum",
+    "keys": "node scripts/keys.js",
+    "preflight": "node scripts/preflight.js",
+    "llm:check": "node scripts/llm-check.js",
+    "agent-cards": "node scripts/update-agent-cards.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@openzeppelin/contracts": "^5.0.2",
+    "dotenv": "^18.0.10",
+    "hardhat": "^2.30.0",
+    "solc": "^0.8.24"
+  },
+  "dependencies": {
+    "ethers": "^6.17.0",
+    "express": "^4.22.3"
+  }
+}
