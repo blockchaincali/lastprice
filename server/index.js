@@ -186,11 +186,36 @@ app.post("/api/demo/revoke", async (_req, res) => {
   } catch (e) { res.status(400).json({ error: e.shortMessage || e.message }); }
 });
 
+// Testnet demo funds go round in a loop so the public demo never runs dry:
+// revoke the demo human's open mandates (refunds them) and sweep what the demo
+// sellers earned back to the demo human. Test tokens only.
+async function recycleDemoFunds() {
+  const me = demoHuman.address.toLowerCase();
+  const human = new ethers.Contract(dep.lastPrice, ABI, demoHuman);
+  const count = Number(await lp.mandateCount());
+  for (let id = count; id >= 1 && id > count - 25; id--) {
+    const m = await lp.mandates(id);
+    if (m.owner.toLowerCase() === me && !m.revoked && m.budget > 0n) await (await human.revoke(id)).wait();
+  }
+  const erc20 = ["function balanceOf(address) view returns (uint256)", "function transfer(address,uint256) returns (bool)"];
+  for (const s of SELLERS) {
+    const w = sellerWallets[s.id];
+    const t = new ethers.Contract(dep.token, erc20, w);
+    const bal = await t.balanceOf(w.address);
+    if (bal === 0n) continue;
+    if ((await provider.getBalance(w.address)) < ethers.parseEther("0.005")) {
+      await (await demoHuman.sendTransaction({ to: w.address, value: ethers.parseEther("0.01") })).wait();
+    }
+    await (await t.transfer(demoHuman.address, bal)).wait();
+  }
+}
+
 app.post("/api/demo/reset", async (req, res) => {
   try {
     const lastPrice = Number(req.body?.lastPrice) || 4;
     const budget = Number(req.body?.budget) || 5;
     if (!LIVE) { Object.assign(sim, { lastPrice, budget, revoked: false }); return res.json({ ok: true, simulated: true, mandateId: 0 }); }
+    await recycleDemoFunds();
     const token = new ethers.Contract(dep.token, ["function approve(address,uint256) returns (bool)"], demoHuman);
     await (await token.approve(dep.lastPrice, toU(budget))).wait();
     const human = new ethers.Contract(dep.lastPrice, ABI, demoHuman);
