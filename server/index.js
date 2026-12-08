@@ -53,8 +53,26 @@ async function readMandate(id) {
   return { id: Number(id), owner: m.owner, agent: m.agent, lastPrice: fromU(m.lastPrice), budget: fromU(m.budget), expiry: Number(m.expiry), revoked: m.revoked };
 }
 
+// Serverless instances forget in-memory state, so the current demo mandate is read
+// from the chain: the newest one the demo human opened for our agent.
+async function latestDemoMandate() {
+  if (!LIVE || !demoHuman) return demoMandateId;
+  try {
+    const count = Number(await lp.mandateCount());
+    for (let id = count; id >= 1 && id > count - 25; id--) {
+      const m = await lp.mandates(id);
+      if (m.owner.toLowerCase() === demoHuman.address.toLowerCase() && m.agent.toLowerCase() === agentWallet.address.toLowerCase()) {
+        demoMandateId = id;
+        return id;
+      }
+    }
+  } catch (_) {}
+  return demoMandateId;
+}
+
 // ------------------------------------------------------------------ API
 app.get("/api/config", async (_req, res) => {
+  await latestDemoMandate();
   res.json({
     live: LIVE,
     chainId: dep?.chainId ?? null,
@@ -80,7 +98,7 @@ app.get("/api/haggle", async (req, res) => {
   try {
     const seller = SELLERS.find((s) => s.id === req.query.seller);
     if (!seller) throw new Error("Unknown seller");
-    const mandateId = Number(req.query.mandate || demoMandateId || 0);
+    const mandateId = Number(req.query.mandate || (await latestDemoMandate()) || 0);
     const mandate = await readMandate(mandateId);
     emit({ type: "start", seller: seller.name, item: seller.item, lastPrice: mandate.lastPrice, budget: mandate.budget, simulated: !LIVE });
 
@@ -162,7 +180,7 @@ app.get("/api/activity", async (_req, res) => {
 app.post("/api/demo/revoke", async (_req, res) => {
   try {
     if (!LIVE) { sim.revoked = true; return res.json({ ok: true, simulated: true }); }
-    const tx = await new ethers.Contract(dep.lastPrice, ABI, demoHuman).revoke(demoMandateId);
+    const tx = await new ethers.Contract(dep.lastPrice, ABI, demoHuman).revoke(await latestDemoMandate());
     await tx.wait();
     res.json({ ok: true, hash: tx.hash, url: explorerTx(tx.hash) });
   } catch (e) { res.status(400).json({ error: e.shortMessage || e.message }); }
