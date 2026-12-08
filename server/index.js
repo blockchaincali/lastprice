@@ -53,8 +53,26 @@ async function readMandate(id) {
   return { id: Number(id), owner: m.owner, agent: m.agent, lastPrice: fromU(m.lastPrice), budget: fromU(m.budget), expiry: Number(m.expiry), revoked: m.revoked };
 }
 
+// Serverless instances forget in-memory state, so the current demo mandate is read
+// from the chain: the newest one the demo human opened for our agent.
+async function latestDemoMandate() {
+  if (!LIVE || !demoHuman) return demoMandateId;
+  try {
+    const count = Number(await lp.mandateCount());
+    for (let id = count; id >= 1 && id > count - 25; id--) {
+      const m = await lp.mandates(id);
+      if (m.owner.toLowerCase() === demoHuman.address.toLowerCase() && m.agent.toLowerCase() === agentWallet.address.toLowerCase()) {
+        demoMandateId = id;
+        return id;
+      }
+    }
+  } catch (_) {}
+  return demoMandateId;
+}
+
 // ------------------------------------------------------------------ API
 app.get("/api/config", async (_req, res) => {
+  await latestDemoMandate();
   res.json({
     live: LIVE,
     chainId: dep?.chainId ?? null,
@@ -94,7 +112,7 @@ app.get("/api/haggle", async (req, res) => {
   try {
     const seller = SELLERS.find((s) => s.id === req.query.seller);
     if (!seller) throw new Error("Unknown seller");
-    const mandateId = Number(req.query.mandate || demoMandateId || 0);
+    const mandateId = Number(req.query.mandate || (await latestDemoMandate()) || 0);
     const mandate = await readMandate(mandateId);
     emit({ type: "start", seller: seller.name, item: seller.item, lastPrice: mandate.lastPrice, budget: mandate.budget, simulated: !LIVE });
 
@@ -176,17 +194,46 @@ app.get("/api/activity", async (_req, res) => {
 app.post("/api/demo/revoke", async (_req, res) => {
   try {
     if (!LIVE) { sim.revoked = true; return res.json({ ok: true, simulated: true }); }
-    const tx = await new ethers.Contract(dep.lastPrice, ABI, demoHuman).revoke(demoMandateId);
+    const tx = await new ethers.Contract(dep.lastPrice, ABI, demoHuman).revoke(await latestDemoMandate());
     await tx.wait();
     res.json({ ok: true, hash: tx.hash, url: explorerTx(tx.hash) });
   } catch (e) { res.status(400).json({ error: e.shortMessage || e.message }); }
 });
+
+// Testnet demo funds go round in a loop so the public demo never runs dry:
+// revoke the demo human's open mandates (refunds them) and sweep what the demo
+// sellers earned back to the demo human. Test tokens only.
+async function recycleDemoFunds() {
+  const me = demoHuman.address.toLowerCase();
+  const human = new ethers.Contract(dep.lastPrice, ABI, demoHuman);
+  const count = Number(await lp.mandateCount());
+  for (let id = count; id >= 1 && id > count - 25; id--) {
+    const m = await lp.mandates(id);
+    if (m.owner.toLowerCase() === me && !m.revoked && m.budget > 0n) await (await human.revoke(id)).wait();
+  }
+  // Keep the buyer agent's gas topped up so settlements don't fail.
+  if ((await provider.getBalance(agentWallet.address)) < ethers.parseEther("0.05")) {
+    await (await demoHuman.sendTransaction({ to: agentWallet.address, value: ethers.parseEther("0.3") })).wait();
+  }
+  const erc20 = ["function balanceOf(address) view returns (uint256)", "function transfer(address,uint256) returns (bool)"];
+  for (const s of SELLERS) {
+    const w = sellerWallets[s.id];
+    const t = new ethers.Contract(dep.token, erc20, w);
+    const bal = await t.balanceOf(w.address);
+    if (bal === 0n) continue;
+    if ((await provider.getBalance(w.address)) < ethers.parseEther("0.005")) {
+      await (await demoHuman.sendTransaction({ to: w.address, value: ethers.parseEther("0.01") })).wait();
+    }
+    await (await t.transfer(demoHuman.address, bal)).wait();
+  }
+}
 
 app.post("/api/demo/reset", async (req, res) => {
   try {
     const lastPrice = Number(req.body?.lastPrice) || 4;
     const budget = Number(req.body?.budget) || 5;
     if (!LIVE) { Object.assign(sim, { lastPrice, budget, revoked: false }); return res.json({ ok: true, simulated: true, mandateId: 0 }); }
+    await recycleDemoFunds();
     const token = new ethers.Contract(dep.token, ["function approve(address,uint256) returns (bool)"], demoHuman);
     await (await token.approve(dep.lastPrice, toU(budget))).wait();
     const human = new ethers.Contract(dep.lastPrice, ABI, demoHuman);
@@ -198,4 +245,8 @@ app.post("/api/demo/reset", async (req, res) => {
 });
 
 const port = Number(env.PORT) || 3000;
-app.listen(port, () => console.log(`LastPrice on :${port} (${LIVE ? "LIVE on Aevum" : "SIMULATED — no chain configured"})`));
+// Run as a normal server locally (npm start); on Vercel the app is exported and called per request.
+if (require.main === module) {
+  app.listen(port, () => console.log(`LastPrice on :${port} (${LIVE ? "LIVE on Aevum" : "SIMULATED — no chain configured"})`));
+}
+module.exports = app;
