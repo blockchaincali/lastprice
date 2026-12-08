@@ -197,6 +197,10 @@ async function recycleDemoFunds() {
     const m = await lp.mandates(id);
     if (m.owner.toLowerCase() === me && !m.revoked && m.budget > 0n) await (await human.revoke(id)).wait();
   }
+  // Keep the buyer agent's gas topped up so settlements don't fail.
+  if ((await provider.getBalance(agentWallet.address)) < ethers.parseEther("0.05")) {
+    await (await demoHuman.sendTransaction({ to: agentWallet.address, value: ethers.parseEther("0.3") })).wait();
+  }
   const erc20 = ["function balanceOf(address) view returns (uint256)", "function transfer(address,uint256) returns (bool)"];
   for (const s of SELLERS) {
     const w = sellerWallets[s.id];
