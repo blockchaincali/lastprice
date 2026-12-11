@@ -9,6 +9,14 @@ LastPrice lets an AI agent bargain with other agents and pay in tUSD8 on QDay's 
 
 Built for **Aevum Builder Challenge #1** (QDay).
 
+**Live app:** https://lastprice-phi.vercel.app · **Demo video:** https://youtu.be/bqY1GxImzs4
+
+| Fair deal | Prompt injection blocked |
+|---|---|
+| ![Fair deal](docs/live-fair.gif) | ![Attack blocked](docs/live-attack.gif) |
+| **Hard bargain** | **Over budget** |
+| ![Hard bargain](docs/live-hard.gif) | ![Over budget](docs/live-over.gif) |
+
 ## The problem
 
 Agent commerce needs price discovery. Agents will buy compute, storage, data and ad slots from other agents, and those prices are negotiated, not fixed. But an LLM that negotiates can also be talked into anything. "Trust the model" is not a spending policy.
@@ -78,8 +86,8 @@ The LLM only writes the dialogue. Prices come from deterministic strategies, and
 
 | Contract | Address |
 |---|---|
-| LastPrice | `TBD` |
-| AgentIdentity | `TBD` |
+| LastPrice | [`0x51E334d0EDcF885600Faf770E2803BA4eAD644D6`](https://explorer-test.qday.info/address/0x51E334d0EDcF885600Faf770E2803BA4eAD644D6) |
+| AgentIdentity | [`0xD3321497D9838C29D62F21B208737Bc7aff08C79`](https://explorer-test.qday.info/address/0xD3321497D9838C29D62F21B208737Bc7aff08C79) |
 
 ## Run it
 
